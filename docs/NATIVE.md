@@ -7,7 +7,7 @@ A packed JSON spells every sample float out as text (~8× WAV size) and is cappe
 ## Rust host
 
 ```rust
-use music_engine::Engine;
+use walzer::Engine;
 
 // Main/loading thread. Match the game mixer's actual sample rate.
 let mut music = Engine::from_json(&score_json, 48_000.0)?;
@@ -35,10 +35,10 @@ npm run native:build
 
 ## C, C++ and game engines
 
-`npm run native:build` produces `target/release/libmusic_engine.so` on Linux (`.dylib` on macOS, `.dll` on Windows; only Linux has been built and tested so far). Use [native/music_engine.h](../native/music_engine.h) and the minimal C host in [native/examples/host.c](../native/examples/host.c):
+`npm run native:build` produces `target/release/libwalzer.so` on Linux (`.dylib` on macOS, `.dll` on Windows; only Linux has been built and tested so far). Use [native/music_engine.h](../native/music_engine.h) and the minimal C host in [native/examples/host.c](../native/examples/host.c):
 
 ```sh
-cc native/examples/host.c -Ltarget/release -lmusic_engine \
+cc native/examples/host.c -Ltarget/release -lwalzer \
   -Wl,-rpath,"$PWD/target/release" -o artifacts/music-host
 ./artifacts/music-host artifacts/melange-fable.json
 ```
@@ -53,13 +53,13 @@ cc native/examples/host.c -Ltarget/release -lmusic_engine \
 ## Optional Firewheel adapter
 
 ```toml
-music-engine = { path = "path/to/walzer/native", features = ["firewheel"] }
+walzer = { version = "0.1", features = ["firewheel"] }
 ```
 
 Uses Firewheel 0.14 (with device and codec default features disabled) and exposes a zero-input, stereo-output `MusicNode`:
 
 ```rust
-use music_engine::firewheel_node::{MusicNode, MusicConfig};
+use walzer::firewheel_node::{MusicNode, MusicConfig};
 use firewheel::diff::Diff;
 
 let old = MusicNode { intensity: 0.3 };

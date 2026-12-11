@@ -4,9 +4,10 @@
 //
 // Bundled files (FLAC) come from the app's `audio/` folder; everything else (VCSL, FluidR3
 // soundfonts, Dirt-Samples, the drum machines pack, `samples()` maps and repositories) from
-// its URL. WAV and FLAC files are decoded here, so the result is exact and the same in Node
-// and in the browser; other formats (MP3, OGG and the MP3s inside WebAudioFont files) need
-// the `decode` callback, which the browser provides with `decodeAudioData`.
+// its URL. WAV, FLAC and AIFF files are decoded here, so the result is exact and the same in
+// Node and in the browser; other formats (MP3, OGG and the MP3s inside WebAudioFont files)
+// need the `decode` callback, which the browser provides with `decodeAudioData` and the Node
+// scripts with Walzer's own decoder (scripts/decode.ts).
 //
 // A sample that cannot be loaded does not stop the score: `prepareScore` drops the events
 // that use it and the caller reports it.
@@ -224,11 +225,17 @@ export class AssetLoader {
     unverified: boolean,
   ): Promise<SampleData> {
     const name = source.name ?? "";
+    // Maps that could not be loaded, with why ("x.test/map.json answered 404").
+    const failed: string[] = [];
     for (const url of source.manifests ?? []) {
       let manifest: Manifest;
       try {
         manifest = await this.manifest(url);
-      } catch {
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        failed.push(
+          why.includes(shortUrl(url)) ? why : `${shortUrl(url)}: ${why}`,
+        );
         continue;
       }
       const file = manifestFile(manifest, name, source.n ?? 0);
@@ -237,7 +244,9 @@ export class AssetLoader {
           await this.file({ ...source, bundled: false }, file, unverified),
         );
     }
-    throw new Error(`"${name}" is in none of the loaded sample maps`);
+    throw new Error(
+      `"${name}" is in none of the loaded sample maps${failed.length ? `; not loaded: ${failed.join("; ")}` : ""}`,
+    );
   }
 
   manifest(url: string): Promise<Manifest> {
@@ -361,11 +370,12 @@ export class AssetLoader {
       String.fromCharCode(...head.slice(0, 4)) === "RIFF" &&
       String.fromCharCode(...head.slice(8, 12)) === "WAVE";
     if (isFlac(bytes)) return decodeFlac(bytes);
-    if (riff) {
+    const aiff = isAiff(bytes);
+    if (riff || aiff) {
       try {
-        return decodeWav(bytes);
+        return riff ? decodeWav(bytes) : decodeAiff(bytes);
       } catch (error) {
-        // Unusual WAV layouts (ADPCM, …): the platform decoder may know them.
+        // Unusual layouts (ADPCM WAV, μ-law AIFF-C, …): the platform decoder may know them.
         if (!this.decode) throw error;
       }
     }
@@ -485,6 +495,86 @@ export function decodeWav(data: ArrayBuffer): SampleData {
   const left = new Float32Array(frames);
   const right = channels >= 2 ? new Float32Array(frames) : undefined;
   const stride = bytesPer * channels;
+  for (let i = 0; i < frames; i++) {
+    const at = start + i * stride;
+    left[i] = read(at);
+    if (right) right[i] = read(at + bytesPer);
+  }
+  return { sampleRate: sr, data: left, ...(right ? { right } : {}) };
+}
+
+function isAiff(data: ArrayBuffer): boolean {
+  if (data.byteLength < 12) return false;
+  const text = String.fromCharCode(...new Uint8Array(data, 0, 12));
+  return text.startsWith("FORM") && /^AIF[FC]$/.test(text.slice(8));
+}
+
+/**
+ * AIFF and AIFF-C decoder: big-endian integer PCM (8, 16, 24, 32 bit), little-endian 16-bit
+ * (`sowt`) and 32/64-bit float. Channels beyond the second are dropped.
+ */
+export function decodeAiff(data: ArrayBuffer): SampleData {
+  const view = new DataView(data);
+  const text = (start: number, len: number) =>
+    String.fromCharCode(...new Uint8Array(data, start, len));
+  if (!isAiff(data)) throw new Error("Invalid AIFF file.");
+  let channels = 0,
+    frames = 0,
+    bits = 0,
+    sr = 0,
+    codec = "NONE",
+    start = 0;
+  for (let at = 12; at + 8 <= view.byteLength;) {
+    const size = view.getUint32(at + 4),
+      kind = text(at, 4);
+    if (kind === "COMM" && size >= 18) {
+      channels = view.getUint16(at + 8);
+      frames = view.getUint32(at + 10);
+      bits = view.getUint16(at + 14);
+      // 80-bit extended float: sign and exponent, then a 64-bit mantissa.
+      const exponent = view.getUint16(at + 16) & 0x7fff;
+      const mantissa =
+        view.getUint32(at + 18) * 2 ** 32 + view.getUint32(at + 22);
+      sr = Math.round(mantissa * 2 ** (exponent - 16383 - 63));
+      if (text(8, 4) === "AIFC" && size >= 22) codec = text(at + 26, 4);
+    }
+    if (kind === "SSND") start = at + 16 + view.getUint32(at + 8);
+    at += 8 + size + (size % 2);
+  }
+  const float = /^fl(32|64)$/i.test(codec);
+  if (float) bits = codec.endsWith("32") ? 32 : 64;
+  const little = codec === "sowt";
+  const known =
+    (codec === "NONE" && [8, 16, 24, 32].includes(bits)) ||
+    (little && bits === 16) ||
+    float;
+  if (!known || channels < 1 || !sr || !start)
+    throw new Error("Unsupported AIFF layout.");
+  const bytesPer = bits / 8;
+  const stride = bytesPer * channels;
+  frames = Math.min(frames, Math.floor((view.byteLength - start) / stride));
+  if (frames < 1) throw new Error("Empty AIFF file.");
+  const read = (offset: number): number => {
+    if (float)
+      return bits === 32 ? view.getFloat32(offset) : view.getFloat64(offset);
+    switch (bits) {
+      case 8:
+        return view.getInt8(offset) / 128;
+      case 16:
+        return view.getInt16(offset, little) / 32768;
+      case 24:
+        return (
+          ((view.getInt8(offset) << 16) |
+            (view.getUint8(offset + 1) << 8) |
+            view.getUint8(offset + 2)) /
+          8388608
+        );
+      default:
+        return view.getInt32(offset) / 2147483648;
+    }
+  };
+  const left = new Float32Array(frames);
+  const right = channels >= 2 ? new Float32Array(frames) : undefined;
   for (let i = 0; i < frames; i++) {
     const at = start + i * stride;
     left[i] = read(at);

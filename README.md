@@ -37,7 +37,7 @@ Walzer is **AI-first**. Its design assumes an agent will write many of the track
 
 - A song is a few lines of JavaScript: short notation strings for the notes and plain method calls for the sound ([language reference](docs/API.md)).
 - Mistakes fail fast with a plain message and a line number, such as `Line 3: sound(...).revreb is not a function`, and a valid song compiles to a JSON score an agent can read and check.
-- `npm run render -- song.music.js --wasm` turns a song into a WAV file from the command line, so an agent can render its work without a browser.
+- `npm run render -- song.music.js --wasm` turns a song into a WAV file from the command line, so an agent can render its work without a browser. If a sample cannot be loaded, the render stops with an error that names it; `--fetch-samples` downloads on-demand samples too.
 - The WASM engine in the browser and the native engine render the same audio, so the WAV an agent checks is what your app plays.
 
 ## A song in a few lines
@@ -118,7 +118,7 @@ npm run render -- examples/melange-fable.music.js --wasm
 npm run render -- examples/kanal-fable.music.js --wasm
 ```
 
-This writes WAV files to `artifacts/`. To use the native engine instead, run `npm run native:build` once and drop `--wasm`. See [native integration](docs/NATIVE.md) to embed it in an app or game.
+This writes WAV files to `artifacts/`. The render uses the bundled sounds; add `--fetch-samples` to download on-demand ones too (General MIDI soundfonts, VCSL instruments, `samples()` packs). If a sample cannot be loaded, the render stops with an error that names it; `--allow-missing` renders the song without those notes. To use the native engine instead, run `npm run native:build` once and drop `--wasm`. See [native integration](docs/NATIVE.md) to embed it in an app or game.
 
 ## Documentation
 

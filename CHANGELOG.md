@@ -10,6 +10,14 @@ The score that the compiler emits and the engine plays now uses the words of the
 language, and the engine loads that format only. A song changes only where it names a
 renamed parameter in `.set()`.
 
+### Added
+
+- **AIFF samples.** `samples()` can load AIFF and AIFF-C files (integer PCM, `sowt` and
+  float), decoded by Walzer itself, so they play in every browser and in `npm run render`.
+- **The engine is on crates.io as [`walzer`](https://crates.io/crates/walzer).** The Rust
+  package was called `music-engine`: depend on `walzer = "0.1"`, write `use walzer::…`
+  instead of `use music_engine::…`, and link the C library as `-lwalzer`.
+
 ### Changed
 
 - **The score speaks of buses and bars.** `buses` (was `orbits`), an event's `bus` (was
@@ -32,6 +40,15 @@ renamed parameter in `.set()`.
   compiler's messages name these parameters too, so they now read "sets lpq".
 
 - **`LiveUpdate.bar`.** The bar at which `player.update()` takes over (was `cycle`).
+- **`npm run render` fails when notes would be missing.** A song with a sample that cannot
+  be loaded used to render without its notes and exit with 0; now the render stops with an
+  error that names the samples. `--fetch-samples` downloads on-demand samples (soundfonts,
+  VCSL, `samples()` packs, and the sample maps that let a pack replace Walzer's sounds),
+  and `--allow-missing` renders without them as before. MP3 (the soundfonts' zones) and Ogg
+  Vorbis are decoded with Walzer's own decoder (`scripts/decode.wasm`, built from
+  `native/decode` with nanomp3 and lewton), where the browser uses its own, so a render can
+  differ slightly from the editor's. AAC, Opus and other formats still need the browser;
+  the error names the format.
 
 ### Removed
 

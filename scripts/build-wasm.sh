@@ -5,6 +5,6 @@
 # the file smaller but its gzip larger.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash scripts/cargo.sh build --profile wasm --lib --target wasm32-unknown-unknown -j 2
+bash scripts/cargo.sh build --profile wasm -p walzer --lib --target wasm32-unknown-unknown -j 2
 mkdir -p public/engine
-cp target/wasm32-unknown-unknown/wasm/music_engine.wasm public/engine/music-engine.wasm
+cp target/wasm32-unknown-unknown/wasm/walzer.wasm public/engine/music-engine.wasm

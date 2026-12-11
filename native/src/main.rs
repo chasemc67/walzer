@@ -1,4 +1,4 @@
-use music_engine::{Engine, Sample, Samples};
+use walzer::{Engine, Sample, Samples};
 use std::{
     env,
     fs::File,

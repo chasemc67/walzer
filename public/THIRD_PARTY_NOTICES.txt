@@ -2799,18 +2799,18 @@ SOFTWARE.
 
 
 ========================================================================
-serde 1.0.229
+serde 1.0.230
 Rust/WASM (includes build dependencies)
-https://crates.io/crates/serde/1.0.229
+https://crates.io/crates/serde/1.0.230
 Declared license: MIT OR Apache-2.0
 
 --- LICENSE-APACHE: word for word the text of allocator-api2 0.2.21 (LICENSE-APACHE) above ---
 --- LICENSE-MIT: word for word the text of allocator-api2 0.2.21 (LICENSE-MIT) above ---
 
 ========================================================================
-serde_core 1.0.229
+serde_core 1.0.230
 Rust/WASM (includes build dependencies)
-https://crates.io/crates/serde_core/1.0.229
+https://crates.io/crates/serde_core/1.0.230
 Declared license: MIT OR Apache-2.0
 
 --- LICENSE-APACHE: word for word the text of allocator-api2 0.2.21 (LICENSE-APACHE) above ---

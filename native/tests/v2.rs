@@ -1,6 +1,6 @@
 //! Score v2: each control family behaves as specified, measured on rendered audio.
-use music_engine::v2::score::Wave;
-use music_engine::*;
+use walzer::v2::score::Wave;
+use walzer::*;
 use serde_json::{json, Value};
 
 const SR: f64 = 48000.0;

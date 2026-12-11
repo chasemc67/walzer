@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import {
+  code,
   meterAudio,
   open,
   peak,
@@ -95,6 +96,115 @@ test("intensity changes the actual audio amplitude and the timeline", async ({
   await page.locator("#intensity").fill("0");
   await expect.poll(() => peak(page)).toBeLessThan(0.0001);
   await page.locator("#stop").click();
+});
+
+test("per-track mute and solo silence tracks live without rewriting the code", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  await open(page, errors);
+  const song = songOf(
+    `low: note("a3").sound("sine").sustain(1).gain(0.5), high: note("a6").sound("sine").sustain(1).gain(0.5)`,
+    "bpm: 120, bars: 1",
+  );
+  await write(page, song);
+  await ready(page);
+
+  /** Hann-windowed DFT magnitude (dB) at `hz` from the live output PCM. */
+  const toneDb = (hz: number) =>
+    page.evaluate((freq) => {
+      const meters = (window as typeof window & { meters: AnalyserNode[] })
+        .meters;
+      let best = -Infinity;
+      for (const m of meters) {
+        if (m.context.state !== "running") continue;
+        const data = new Float32Array(m.fftSize);
+        m.getFloatTimeDomainData(data);
+        const n = data.length,
+          step = (2 * Math.PI * freq) / m.context.sampleRate;
+        let re = 0,
+          im = 0;
+        for (let i = 0; i < n; i++) {
+          const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
+          const s = data[i]! * w;
+          re += s * Math.cos(step * i);
+          im -= s * Math.sin(step * i);
+        }
+        const db = 20 * Math.log10((4 * Math.hypot(re, im)) / n + 1e-12);
+        if (db > best) best = db;
+      }
+      return best;
+    }, hz);
+
+  const lowMute = page.getByRole("button", { name: "Mute low" });
+  const highMute = page.getByRole("button", { name: "Mute high" });
+  const lowSolo = page.getByRole("button", { name: "Solo low" });
+  const highSolo = page.getByRole("button", { name: "Solo high" });
+  const lowLane = page.locator(".lane-label").nth(0);
+  const highLane = page.locator(".lane-label").nth(1);
+
+  await playing(page);
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeGreaterThan(-35);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+
+  // Mute low: silences 220 Hz, keeps 1760 Hz, dims the timeline, leaves code untouched.
+  const beforePixels = await timelinePixels(page);
+  await lowMute.click();
+  await expect(lowMute).toHaveAttribute("aria-pressed", "true");
+  await expect(lowLane).toHaveClass(/is-silenced/);
+  await expect.poll(() => timelinePixels(page)).not.toBe(beforePixels);
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeLessThan(-60);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+  expect(await code(page)).toBe(song);
+
+  // Muting both tracks produces complete silence.
+  await highMute.click();
+  await expect.poll(() => peak(page), { timeout: 5000 }).toBeLessThan(0.0001);
+  await highMute.click();
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+
+  // Solo low while muted: solo overrides mute so only 220 Hz plays.
+  await lowSolo.click();
+  await expect(lowSolo).toHaveAttribute("aria-pressed", "true");
+  await expect(lowLane).not.toHaveClass(/is-silenced/);
+  await expect(highLane).toHaveClass(/is-silenced/);
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeGreaterThan(-35);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeLessThan(-60);
+
+  // Clicking solo on low again restores the previous mix (low stays muted, high plays).
+  await lowSolo.click();
+  await expect(lowSolo).toHaveAttribute("aria-pressed", "false");
+  await expect(lowMute).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeLessThan(-60);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+
+  // Unmute low, then solo high and verify a live code edit preserves solo across hand-over.
+  await lowMute.click();
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeGreaterThan(-35);
+  await highSolo.click();
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeLessThan(-60);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+
+  await write(
+    page,
+    songOf(
+      `low: note("a3").sound("sine").sustain(1).gain(0.6), high: note("a6").sound("sine").sustain(1).gain(0.5)`,
+      "bpm: 120, bars: 1",
+    ),
+  );
+  await expect(page.locator("#compile-state")).toHaveText(/live from bar/, {
+    timeout: 5000,
+  });
+  await expect.poll(() => toneDb(220), { timeout: 3000 }).toBeLessThan(-60);
+  await expect.poll(() => toneDb(1760), { timeout: 3000 }).toBeGreaterThan(-35);
+
+  // Clicking solo on high again restores both tracks.
+  await highSolo.click();
+  await expect.poll(() => toneDb(220), { timeout: 5000 }).toBeGreaterThan(-35);
+  await expect.poll(() => toneDb(1760), { timeout: 5000 }).toBeGreaterThan(-35);
+
+  await page.locator("#stop").click();
+  expect(errors).toEqual([]);
 });
 
 test("errors name their line; warnings show in the status line", async ({

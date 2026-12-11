@@ -4,7 +4,7 @@ use audioadapter_buffers::direct::InterleavedSlice;
 use firewheel::{
     backend::BackendProcessInfo, diff::Diff, node::StreamStatus, ActivateInfo, FirewheelContext,
 };
-use music_engine::firewheel_node::{MusicConfig, MusicNode};
+use walzer::firewheel_node::{MusicConfig, MusicNode};
 use std::{num::NonZeroU32, time::Duration};
 
 #[test]

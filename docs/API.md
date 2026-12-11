@@ -363,6 +363,9 @@ wrapping around. An unknown name warns (`Unknown sound "nope"; it plays as a sin
 | `samples("https://example.com/sounds/map.json")`                                         | a sample map: a JSON file of names and files                                                             |
 | `samples("github:user/repo")`                                                            | the sample map named `strudel.json` at the root of a repository (`github:user/repo/branch` for a branch) |
 
+Files can be WAV, FLAC, AIFF, MP3 or Ogg Vorbis. The editor also plays the other formats
+the browser decodes (AAC, Opus, …, depending on the browser); `npm run render` cannot.
+
 `samples()` takes an options object as its last argument: `samples("github:user/repo",
 { overwrite: false })`. With `overwrite: true` the source's sounds replace Walzer's own of
 the same name for that song (`bd`, `sd`, presets, bundled and on-demand sounds; synth waves
@@ -557,7 +560,9 @@ After adding or changing samples: commit and push them, then run
    repository, import from `./src/index.ts` instead.
 
 4. Render and listen: `npm run render -- song.music.js --wasm` writes a WAV to `artifacts/`;
-   add `--intensity=0.2` or `--intensity=0.95` for other layers. The native renderer
+   add `--intensity=0.2` or `--intensity=0.95` for other layers. The render fails when a
+   sample cannot be loaded: add `--fetch-samples` to download on-demand sounds, or
+   `--allow-missing` to render without their notes. The native renderer
    (`npm run native:build`, then `target/release/music-render score.json out.wav 48000 0.7
 public/audio --loops 2`) renders a score for several loops, so the wrap can be checked.
 5. Check the levels (no clipping, an RMS like the examples') and that the loop wrap has no gap

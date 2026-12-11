@@ -272,6 +272,32 @@ const play = $<HTMLButtonElement>("play"),
   studio = $("studio"),
   intensityInput = $<HTMLInputElement>("intensity");
 
+// The open song, the intensity and the unsaved edits outlive a reload (#10). Each draft
+// keeps the example source it was edited from, so a changed example (a new release of
+// the hosted page, a file rewritten on the dev server) is not hidden behind an old draft.
+const sessionKey = "walzer:session";
+interface Session {
+  exampleId?: unknown;
+  intensity?: unknown;
+  drafts?: Record<string, { text?: unknown; base?: unknown }>;
+}
+function loadSession(): Session {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(sessionKey) ?? "{}");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+const session = loadSession();
+/** The song the editor opens with: the one open before a reload, else the first. */
+function startExample() {
+  const id = session.exampleId;
+  if (typeof id === "string" && exampleById(id)) return id;
+  return examples[0]?.id ?? "composition";
+}
+const savedIntensity = session.intensity;
+
 let score: SongView | undefined,
   player: WasmPlayer | undefined,
   playing = false,
@@ -280,13 +306,38 @@ let score: SongView | undefined,
   loading = false,
   // Where Play starts while stopped (seconds within the loop); set by clicking the timeline.
   cue = 0,
-  intensity = 0.7,
-  currentExample = examples[0]?.id ?? "composition",
+  intensity =
+    typeof savedIntensity === "number" &&
+    savedIntensity >= 0 &&
+    savedIntensity <= 1
+      ? savedIntensity
+      : 0.7,
+  currentExample = startExample(),
   generation = 0,
   lastClock = "",
   lastLoop = "";
 let renderWorker: Worker | undefined, audioContext: AudioContext | undefined;
 const drafts = new Map<string, string>();
+for (const [id, draft] of Object.entries(session.drafts ?? {})) {
+  const base = exampleById(id)?.source;
+  if (
+    base !== undefined &&
+    draft?.base === base &&
+    typeof draft.text === "string"
+  )
+    drafts.set(id, draft.text);
+}
+function saveSession() {
+  const saved: Session["drafts"] = {};
+  for (const [id, text] of drafts)
+    saved[id] = { text, base: exampleById(id)?.source };
+  try {
+    localStorage.setItem(
+      sessionKey,
+      JSON.stringify({ exampleId: currentExample, intensity, drafts: saved }),
+    );
+  } catch {}
+}
 
 type StatusKind = "idle" | "busy" | "playing" | "error";
 const status = (text: string, kind: StatusKind = "idle") => {
@@ -438,6 +489,7 @@ function edited() {
   const text = editor.text();
   const dirty = !!example && text !== example.source;
   dirty ? drafts.set(currentExample, text) : drafts.delete(currentExample);
+  saveSession();
   setDirty(dirty);
   if (!loading)
     status(
@@ -886,8 +938,13 @@ class Highlighter {
     const light = (i: number) => {
       const event = events[i]!;
       const track = entry.view.tracks[event.track];
-      // Layers faded out by the intensity control are not sounding.
-      if (!track || intensityGain(track.intensity, intensity) < 0.05) return;
+      // Layers faded out by intensity or silenced by mute/solo are not sounding.
+      if (
+        !track ||
+        intensityGain(track.intensity, intensity) < 0.05 ||
+        arrangement.isSilenced(track.name)
+      )
+        return;
       for (const span of spansOf[i] ?? [])
         if (!lit.has(span)) lit.set(span, colors[event.track % colors.length]!);
     };
@@ -978,6 +1035,10 @@ function editFromArrangement(what: string, changes: () => SourceChange[]) {
 }
 // A gain slider is heard as it moves; the code it writes takes over at the next bar.
 arrangement.onLevel = (track, level) => player?.setTrackLevel(track, level);
+arrangement.onMix = (silenced, summary) => {
+  player?.setMutedTracks(silenced);
+  if (summary) status(summary, playing ? "playing" : "idle");
+};
 arrangement.editing = {
   windows(track) {
     try {
@@ -1235,6 +1296,7 @@ async function start() {
     }
     await resumed;
     next.setControl("intensity", intensity);
+    next.setMutedTracks(arrangement.silencedTracks());
     await next.play(from < value.view.seconds + value.view.tail ? from : 0);
     if (token !== generation) {
       next.dispose();
@@ -1296,8 +1358,10 @@ async function choose(id: string) {
   const example = exampleById(id);
   if (!example) return;
   stop();
+  arrangement.resetMix();
   const token = generation;
   currentExample = id;
+  saveSession();
   editor.setText(drafts.get(id) ?? example.source);
   setDirty(drafts.has(id));
   $("filename").textContent = `${id}.music.js`;
@@ -1414,6 +1478,7 @@ intensityInput.oninput = () => {
   slider.setValue(intensity);
   player?.setControl("intensity", intensity);
   arrangement.setIntensity(intensity);
+  saveSession();
 };
 /** The code collapses to a rail beside the timeline, like a sidebar. */
 const codeKey = "walzer:code-collapsed";
@@ -1614,6 +1679,7 @@ window.addEventListener("beforeunload", () => {
   renderWorker?.terminate();
 });
 setPlayButton("idle");
+intensityInput.value = String(Math.round(intensity * 100));
 intensityInput.dispatchEvent(new Event("input"));
 if (examples.length) void choose(currentExample);
 else status("No examples found in examples/*.music.js.", "error");

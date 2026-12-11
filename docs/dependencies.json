@@ -280,6 +280,46 @@
     "web": true
   },
   {
+    "name": "byteorder",
+    "version": "1.5.0",
+    "license": "Unlicense OR MIT",
+    "source": "https://crates.io/crates/byteorder/1.5.0",
+    "scope": "Node scripts (audio decoder of npm run render, not in the engine)",
+    "web": false
+  },
+  {
+    "name": "lewton",
+    "version": "0.10.2",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/crates/lewton/0.10.2",
+    "scope": "Node scripts (audio decoder of npm run render, not in the engine)",
+    "web": false
+  },
+  {
+    "name": "nanomp3",
+    "version": "0.2.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/crates/nanomp3/0.2.0",
+    "scope": "Node scripts (audio decoder of npm run render, not in the engine)",
+    "web": false
+  },
+  {
+    "name": "nanomp3-core",
+    "version": "0.2.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/crates/nanomp3-core/0.2.0",
+    "scope": "Node scripts (audio decoder of npm run render, not in the engine)",
+    "web": false
+  },
+  {
+    "name": "ogg",
+    "version": "0.8.0",
+    "license": "BSD-3-Clause",
+    "source": "https://crates.io/crates/ogg/0.8.0",
+    "scope": "Node scripts (audio decoder of npm run render, not in the engine)",
+    "web": false
+  },
+  {
     "name": "arrayvec",
     "version": "0.7.8",
     "license": "MIT OR Apache-2.0",
@@ -873,25 +913,25 @@
   },
   {
     "name": "serde",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "license": "MIT OR Apache-2.0",
-    "source": "https://crates.io/crates/serde/1.0.229",
+    "source": "https://crates.io/crates/serde/1.0.230",
     "scope": "Rust/WASM (includes build dependencies)",
     "web": true
   },
   {
     "name": "serde_core",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "license": "MIT OR Apache-2.0",
-    "source": "https://crates.io/crates/serde_core/1.0.229",
+    "source": "https://crates.io/crates/serde_core/1.0.230",
     "scope": "Rust/WASM (includes build dependencies)",
     "web": true
   },
   {
     "name": "serde_derive",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "license": "MIT OR Apache-2.0",
-    "source": "https://crates.io/crates/serde_derive/1.0.229",
+    "source": "https://crates.io/crates/serde_derive/1.0.230",
     "scope": "Rust/WASM (includes build dependencies)",
     "web": false
   },

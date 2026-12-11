@@ -1436,7 +1436,7 @@ body.is-playing .tape-live {
 }
 .arr-body {
   display: grid;
-  grid-template-columns: minmax(104px, 136px) minmax(0, 1fr);
+  grid-template-columns: minmax(156px, 192px) minmax(0, 1fr);
   gap: 0;
   overflow: hidden;
 }
@@ -1451,9 +1451,9 @@ body.is-playing .tape-live {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   height: 52px;
-  padding: 0 9px 16px;
+  padding: 0 9px 18px;
   min-width: 0;
   font: 11px/1 var(--mono);
   color: var(--text);
@@ -1475,6 +1475,9 @@ body.is-playing .tape-live {
 .lane-label.is-sounding .lane-led {
   opacity: 1;
 }
+.lane-label.is-silenced .lane-led {
+  opacity: 0.14;
+}
 .lane-name {
   flex: 1;
   min-width: 0;
@@ -1487,11 +1490,55 @@ body.is-playing .tape-live {
   font: 8px/1 var(--mono);
   color: var(--muted);
 }
+.lane-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.lane-btn {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: 600 9.5px/1 var(--mono);
+  color: var(--dim);
+  background: var(--chip);
+  transition:
+    background-color 120ms,
+    color 120ms,
+    opacity 120ms;
+}
+.lane-btn:hover {
+  color: var(--text);
+  background: var(--chip-hover);
+}
+.lane-mute[aria-pressed="true"] {
+  color: var(--page);
+  background: var(--red);
+}
+.lane-mute[aria-pressed="true"]:hover {
+  background: var(--danger);
+}
+/* When a muted track is soloed, solo wins; dim M to show the saved mute is overridden. */
+.lane-label.is-soloed .lane-mute[aria-pressed="true"] {
+  opacity: 0.45;
+}
+.lane-solo[aria-pressed="true"] {
+  color: var(--page);
+  background: var(--amber);
+}
+.lane-solo[aria-pressed="true"]:hover {
+  background: #ffbc66;
+}
 /* Track gain, written back into the code as .gain(). */
 .lane-mix {
   position: absolute;
   right: 9px;
-  bottom: 8px;
+  bottom: 6px;
   left: 9px;
   display: flex;
   align-items: center;
@@ -1548,7 +1595,8 @@ body.is-playing .tape-live {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.lane-label.is-gated .lane-name {
+.lane-label.is-gated .lane-name,
+.lane-label.is-silenced .lane-name {
   color: var(--dim);
 }
 .roll-wrap {
@@ -1778,29 +1826,30 @@ body.is-playing .tape-live {
     height: 62dvh;
   }
   .arr-body {
-    grid-template-columns: 92px minmax(0, 1fr);
+    grid-template-columns: 126px minmax(0, 1fr);
     gap: 0;
   }
   .lane-label {
-    padding: 12px 8px 14px;
+    gap: 4px;
+    padding: 0 6px 18px;
   }
   .lane-number {
-    position: absolute;
-    top: 7px;
-    left: 8px;
-  }
-  .lane-led {
-    position: absolute;
-    top: 7px;
-    right: 8px;
+    display: none;
   }
   .lane-gate {
     display: none;
   }
+  .lane-controls {
+    gap: 2px;
+  }
+  .lane-btn {
+    width: 18px;
+    height: 17px;
+  }
   .lane-mix {
-    right: 8px;
+    right: 6px;
     bottom: 6px;
-    left: 8px;
+    left: 6px;
   }
 }
 @media (max-width: 640px) {
@@ -1869,6 +1918,7 @@ body.is-playing .tape-live {
   .transport-button,
   .text-button,
   .icon-button,
+  .lane-btn,
   .version {
     border: 1px solid ButtonText;
   }

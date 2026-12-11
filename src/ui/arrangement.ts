@@ -6,6 +6,7 @@ import {
 import type { Waveform } from "../backends/waveform.ts";
 import type { Prepared, SampleData } from "../backends/assets.ts";
 import { clipRegions, type ClipRegion } from "./clip-regions.ts";
+import { TrackMixer } from "./mixer.ts";
 import { editWindow, type BarWindow } from "./source-edit.ts";
 
 const ROW = 52,
@@ -49,6 +50,11 @@ export class Arrangement {
   onLevel: ((track: string, level: number | undefined) => void) | undefined;
   /** Called with a timeline position in seconds when the ruler or empty lane space is clicked. */
   onSeek: ((seconds: number) => void) | undefined;
+  /** Called when mute or solo changes which tracks are silenced. */
+  onMix:
+    ((silenced: ReadonlySet<string>, summary?: string) => void) | undefined;
+  private mixer = new TrackMixer();
+  private lastSilenced = new Set<string>();
   private drag: Drag | undefined;
   /** Pointer dragging the playhead; the position it shows is sent when it is released. */
   private scrub:
@@ -320,7 +326,36 @@ export class Arrangement {
     const number = document.createElement("span");
     number.className = "lane-number";
     number.textContent = String(i + 1).padStart(2, "0");
-    el.append(number, label, led);
+    el.append(number, label);
+    if (intensity > 0) {
+      const gate = document.createElement("span");
+      gate.className = "lane-gate";
+      gate.textContent = `≥${Math.round(intensity * 100)}`;
+      gate.title = `Intensity ≥ ${Math.round(intensity * 100)}%`;
+      el.append(gate);
+    }
+    const controls = document.createElement("span");
+    controls.className = "lane-controls";
+    const mute = document.createElement("button");
+    mute.type = "button";
+    mute.className = "lane-btn lane-mute";
+    mute.textContent = "M";
+    mute.setAttribute("aria-pressed", "false");
+    mute.setAttribute("aria-label", `Mute ${name}`);
+    mute.title = `Mute ${name}`;
+    mute.addEventListener("click", () => this.toggleMute(name));
+    const solo = document.createElement("button");
+    solo.type = "button";
+    solo.className = "lane-btn lane-solo";
+    solo.textContent = "S";
+    solo.setAttribute("aria-pressed", "false");
+    solo.setAttribute("aria-label", `Solo ${name}`);
+    solo.title = `Solo ${name} (Shift-click to add)`;
+    solo.addEventListener("click", (event) =>
+      this.toggleSolo(name, event.shiftKey),
+    );
+    controls.append(mute, solo);
+    el.append(led, controls);
     const mix = document.createElement("label");
     mix.className = "lane-mix";
     const gain = document.createElement("input");
@@ -369,14 +404,82 @@ export class Arrangement {
       preview(next);
       commit();
     });
-    if (intensity > 0) {
-      const gate = document.createElement("span");
-      gate.className = "lane-gate";
-      gate.textContent = `≥${Math.round(intensity * 100)}`;
-      gate.title = `Intensity ≥ ${Math.round(intensity * 100)}%`;
-      el.append(gate);
-    }
     return el;
+  }
+
+  private trackNames(): string[] {
+    return this.score?.tracks.map((t) => t.name) ?? [];
+  }
+
+  isSilenced(track: string): boolean {
+    return this.mixer.isSilenced(track, this.trackNames());
+  }
+
+  silencedTracks(): Set<string> {
+    return this.mixer.silencedTracks(this.trackNames());
+  }
+
+  /** Clear all mute and solo states (e.g. when switching compositions). */
+  resetMix() {
+    this.mixer.reset();
+    this.lastSilenced.clear();
+    this.syncMix(true);
+  }
+
+  private toggleMute(track: string) {
+    const muted = this.mixer.toggleMute(track);
+    this.syncMix(true, muted ? `Muted ${track}.` : `Unmuted ${track}.`);
+  }
+
+  private toggleSolo(track: string, additive: boolean) {
+    const names = this.trackNames();
+    const soloed = this.mixer.toggleSolo(track, additive, names);
+    const summary = soloed
+      ? `Soloed ${track}.`
+      : this.mixer.hasSolo(names)
+        ? `Unsoloed ${track}.`
+        : "Restored mix.";
+    this.syncMix(true, summary);
+  }
+
+  private syncMix(notify: boolean, summary?: string) {
+    const names = this.trackNames();
+    const silenced = this.mixer.silencedTracks(names);
+    names.forEach((name, i) => {
+      const label = this.labels[i];
+      if (!label) return;
+      const isMuted = this.mixer.isMuted(name);
+      const isSoloed = this.mixer.isSoloed(name);
+      const isSilenced = silenced.has(name);
+      label.classList.toggle("is-muted", isMuted);
+      label.classList.toggle("is-soloed", isSoloed);
+      label.classList.toggle("is-silenced", isSilenced);
+      const mute = label.querySelector<HTMLButtonElement>(".lane-mute");
+      if (mute) {
+        mute.setAttribute("aria-pressed", String(isMuted));
+        mute.title = isMuted ? `Unmute ${name}` : `Mute ${name}`;
+      }
+      const solo = label.querySelector<HTMLButtonElement>(".lane-solo");
+      if (solo) {
+        solo.setAttribute("aria-pressed", String(isSoloed));
+        solo.title = isSoloed
+          ? `Unsolo ${name}`
+          : `Solo ${name} (Shift-click to add)`;
+      }
+      if (isSilenced && this.lit[i]) this.light(i, false);
+    });
+    this.redraw();
+    // A silenced lane gone from the edited code stays silenced: the engine still playing
+    // the code before the edit has it until the next bar. Other engines have no such lane.
+    for (const name of this.lastSilenced)
+      if (!names.includes(name)) silenced.add(name);
+    const changed =
+      silenced.size !== this.lastSilenced.size ||
+      [...silenced].some((name) => !this.lastSilenced.has(name));
+    if (notify || changed) {
+      this.lastSilenced = silenced;
+      this.onMix?.(silenced, summary);
+    }
   }
 
   setScore(score: Score, colors: string[]) {
@@ -439,6 +542,7 @@ export class Arrangement {
       this.showLocked(i, track.name);
     });
     this.setIntensity(this.intensity);
+    this.syncMix(false);
     this.setPosition(undefined);
     this.finished.clear();
     this.request++;
@@ -619,6 +723,7 @@ export class Arrangement {
       }
       on &&= live;
       on &&= intensityGain(score.tracks[i].intensity, this.intensity) >= 0.05;
+      on &&= !this.isSilenced(score.tracks[i].name);
       if (on !== this.lit[i]) this.light(i, on);
     });
   }
@@ -700,7 +805,7 @@ export class Arrangement {
         center = clipTop + clipHeight / 2,
         amplitude = clipHeight / 2 - 3;
       const gain = intensityGain(track.intensity, this.intensity);
-      const gated = gain < 0.05;
+      const gated = gain < 0.05 || this.isSilenced(track.name);
       const preview = this.gains[lane];
       const level =
         (this.stale[lane] ?? 1) *

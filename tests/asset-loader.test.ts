@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   AssetLoader,
   MAX_ASSET_FRAMES,
+  decodeAiff,
   decodeWav,
   manifestFile,
   prepareScore,
@@ -18,6 +19,9 @@ import {
 } from "../src/score/samples.ts";
 import { validateScore } from "../src/score/validate.ts";
 import { compile, songCode } from "./helpers-v2.ts";
+import { readFile } from "node:fs/promises";
+import { missingText, nodePrepared } from "../scripts/program.ts";
+import { decodeInNode } from "../scripts/decode.ts";
 
 /** A fetch that serves `files` (URL → bytes or JSON) and counts requests. */
 function fakeFetch(files: Record<string, ArrayBuffer | object | number>) {
@@ -86,6 +90,87 @@ test("a sample that fails to load drops only its events; the rest still plays", 
   assert.deepEqual(prepared.missing.sort(), ["down:0", "gone:0"]);
   assert.equal(prepared.score.events.length, 3, "two ok hits and the synth");
   assert.deepEqual(validateScore(prepared.score, { requirePcm: true }), []);
+});
+
+test("npm run render names the samples it would leave out; --fetch-samples decodes MP3 soundfonts", async () => {
+  const compiled = compile(
+    songCode(
+      `a: sound("bd"), b: note("c5").sound("glockenspiel"), c: note("c5").sound("gm_flute")`,
+    ),
+  );
+  const prepared = await nodePrepared(compiled);
+  assert.deepEqual(missingText(prepared, compiled, false), [
+    "2 on-demand sample(s) are not bundled (glockenspiel, gm_flute:0); add --fetch-samples to download them.",
+  ]);
+  // A sample map loaded by address may replace Walzer's own sounds: without it, say so.
+  const mapped = compile(
+    songCode(
+      `a: sound("bd")`,
+      "bars: 1",
+      `samples("https://x.test/map.json");`,
+    ),
+  );
+  assert.match(
+    missingText(await nodePrepared(mapped), mapped, false).join(" "),
+    /^1 sample map\(s\) were not loaded \(https:\/\/x\.test\/map\.json\).*--fetch-samples/,
+  );
+  // Still needed after fetching: it could not be loaded, and that fails the render too.
+  assert.match(
+    missingText(await nodePrepared(mapped), mapped, true).join(" "),
+    /^1 sample map\(s\) could not be loaded \(https:\/\/x\.test\/map\.json\)/,
+  );
+  // Fetched: the soundfont's MP3 zones decode with Walzer's decoder (a 0.25 s sine at
+  // 22.05 kHz, encoder delay trimmed); a sample that still fails is named with its reason.
+  const mp3 = await readFile("tests/fixtures/sine-441hz-22050.mp3");
+  const zone = `{file:'${mp3.toString("base64")}'}`;
+  const font = Object.values(compiled.sources).find(
+    (s) => s.format === "webaudiofont",
+  )!;
+  const { fetch } = fakeFetch({
+    [font.url!]: new TextEncoder().encode(
+      `var f={zones:[${Array(12).fill(zone).join(",")}]};`,
+    ).buffer,
+  });
+  const loaded = await new AssetLoader({
+    fetch,
+    decode: decodeInNode,
+    readBundled: async (path) => (await readFile(`public/${path}`)).buffer,
+  }).load(compiled.sources);
+  const flute = Object.entries(loaded.samples).filter(([id]) =>
+    id.startsWith("gm/"),
+  );
+  assert.equal(flute.length, 1);
+  for (const [id, pcm] of flute) {
+    assert.equal(pcm.sampleRate, 22050, id);
+    assert.equal(pcm.data.length, 5513, `${id}: gapless, 0.25 s`);
+    assert.equal(pcm.right, undefined, `${id}: mono`);
+  }
+  const [failed, ...more] = missingText(
+    prepareScore(compiled, loaded),
+    compiled,
+    true,
+  );
+  assert.match(
+    failed!,
+    /^1 sample\(s\) could not be loaded: glockenspiel \(.*\.wav answered 404\)\.$/,
+  );
+  assert.deepEqual(more, []);
+  // Ogg Vorbis too, cut to its granule position; formats only browsers decode are named.
+  const ogg = await readFile("tests/fixtures/sine-441hz-22050.ogg");
+  const vorbis = await decodeInNode(ogg.buffer);
+  assert.deepEqual([vorbis.sampleRate, vorbis.data.length], [22050, 5513]);
+  const opus = new Uint8Array(64);
+  opus.set(new TextEncoder().encode("OggS"));
+  opus.set([1, 19], 26);
+  opus.set(new TextEncoder().encode("OpusHead"), 28);
+  for (const [bytes, error] of [
+    [opus, /^Opus can only be decoded in a browser/],
+    [new TextEncoder().encode("\0\0\0\x20ftypM4A "), /^AAC\/M4A/],
+    [new TextEncoder().encode("hello"), /^not an audio file/],
+  ] as const)
+    await assert.rejects(decodeInNode(bytes.buffer as ArrayBuffer), {
+      message: error,
+    });
 });
 
 test("github: repositories resolve names through their sample map", async () => {
@@ -180,7 +265,7 @@ test("deferred speeds in bars and loop points use the loaded length", async () =
   assert.deepEqual((b!.src as { loop?: number[] }).loop, [0.5, 1.5]);
 });
 
-test("oversized samples are cut to the engine's limit; WAV variants decode", () => {
+test("oversized samples are cut to the engine's limit; WAV and AIFF variants decode", async () => {
   const compiled = compile(
     songCode(
       `a: sound("long")`,
@@ -227,6 +312,23 @@ test("oversized samples are cut to the engine's limit; WAV variants decode", () 
   i24.v.setUint8(45, 0);
   i24.v.setUint8(46, 0xc0); // −0.5
   assert.equal(decodeWav(i24.buffer).data[0], -0.5);
+
+  // AIFF (16 and 24 bit) and AIFF-C (float, little-endian `sowt`): one stereo sine, made
+  // with ffmpeg, decodes to the same values from each.
+  const aiff = await Promise.all(
+    ["s16be", "s24be", "f32be", "s16le"].map(async (codec) => {
+      const file = await readFile(`tests/fixtures/sine-pcm_${codec}.aiff`);
+      return [codec, decodeAiff(file.buffer)] as const;
+    }),
+  );
+  const [, reference] = aiff[0]!;
+  for (const [codec, pcm] of aiff) {
+    assert.deepEqual([pcm.sampleRate, pcm.data.length], [11025, 110], codec);
+    for (let i = 0; i < pcm.data.length; i++) {
+      assert.ok(Math.abs(pcm.data[i]! - reference.data[i]!) < 1e-4, codec);
+      assert.ok(Math.abs(pcm.right![i]! + pcm.data[i]!) < 1e-4, codec);
+    }
+  }
 });
 
 test("compiler replies are checked: URLs, references and spans", () => {

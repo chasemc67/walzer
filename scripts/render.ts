@@ -1,14 +1,17 @@
 // Renders a composition to a WAV file: one loop (or --loops=N) plus the tail that rings out.
 //   npm run render -- examples/x.music.js [--wasm] [--intensity=0.7] [--loops=2] [--tail=4]
-// Bundled samples only; tracks that need on-demand samples are rendered without them.
+//     [--fetch-samples] [--allow-missing]
+// Bundled samples only, unless --fetch-samples downloads the on-demand ones too. A song with
+// samples that did not load is an error; --allow-missing renders it without their notes.
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-  compileCode,
+  compileSong,
+  missingText,
   nodePrepared,
   sampleDir,
-  skippedText,
+  unverifiedText,
 } from "./program.ts";
 import { renderWasmScore } from "../src/backends/wasm-runtime.ts";
 import { wavBytes } from "../src/backends/assets.ts";
@@ -17,10 +20,11 @@ import { exportTail } from "../src/backends/timing.ts";
 const args = process.argv.slice(2);
 const option = (name: string) =>
   args.find((arg) => arg.startsWith(`--${name}=`))?.split("=")[1];
+const FLAGS = ["--wasm", "--fetch-samples", "--allow-missing"];
 for (const arg of args)
   if (
     arg.startsWith("--") &&
-    arg !== "--wasm" &&
+    !FLAGS.includes(arg) &&
     !/^--(intensity|loops|tail)=/.test(arg)
   )
     throw new Error(`Unknown option: ${arg}`);
@@ -35,11 +39,23 @@ const loops = Number(option("loops") ?? 1);
 if (!Number.isInteger(loops) || loops < 1 || loops > 64)
   throw new Error("Loops must be a whole number from 1 to 64.");
 
-const compiled = compileCode(await readFile(file, "utf8"));
+const fetchSamples = args.includes("--fetch-samples");
+const compiled = await compileSong(await readFile(file, "utf8"), {
+  fetch: fetchSamples,
+});
 for (const warning of compiled.warnings) console.warn(`warning: ${warning}`);
-const prepared = await nodePrepared(compiled);
-const skipped = skippedText(prepared);
-if (skipped) console.warn(`warning: ${skipped}`);
+const prepared = await nodePrepared(compiled, { fetch: fetchSamples });
+const missing = missingText(prepared, compiled, fetchSamples);
+if (missing.length && !args.includes("--allow-missing")) {
+  console.error(
+    `error: some notes would be missing from the render.\n${missing.join("\n")}\nAdd --allow-missing to render without them.`,
+  );
+  process.exit(1);
+}
+for (const line of missing)
+  console.warn(`warning: ${line} Rendering without them.`);
+const unverified = unverifiedText(prepared);
+if (unverified) console.warn(`warning: ${unverified}`);
 const tail = Number(option("tail") ?? exportTail(prepared.score));
 if (!(tail >= 0 && tail <= 15)) throw new Error("Tail must be 0–15 seconds.");
 

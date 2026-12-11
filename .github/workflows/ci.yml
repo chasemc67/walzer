@@ -38,6 +38,7 @@ jobs:
                 .github/workflows/ci.yml | public/engine/*) browser=true native=true ;;
                 native/* | Cargo.toml | Cargo.lock | scripts/cargo.sh | scripts/cc.sh | scripts/build-wasm.sh) native=true ;;
                 scripts/verify-audio.ts | scripts/program.ts | tests/fixtures/*) native=true ;;
+                scripts/build-decode.sh | scripts/decode.ts | scripts/decode.wasm) native=true ;;
                 examples/*) browser=true native=true ;;
                 tests/browser/*) browser=true ;;
                 *.md | docs/* | LICENSE | THIRD_PARTY_NOTICES.txt | .github/* | tests/*) ;;
@@ -77,19 +78,25 @@ jobs:
           targets: wasm32-unknown-unknown
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --release -p music-engine --all-targets --features firewheel -- -D warnings
-      - run: cargo test --release -p music-engine --features firewheel
+      - run: cargo clippy --release -p walzer --all-targets --features firewheel -- -D warnings
+      - run: cargo test --release -p walzer --features firewheel
+      - run: cargo clippy --release -p walzer-decode --all-targets -- -D warnings
+      - run: cargo test --release -p walzer-decode
       - name: WASM engine builds
-        run: cargo build --release -p music-engine --lib --target wasm32-unknown-unknown
+        run: cargo build --release -p walzer --lib --target wasm32-unknown-unknown
       # The browser and unit tests run the checked-in WASM engine: this renders every example
       # with the engine built from source and with that file, and fails when they differ.
-      - run: cargo build --release -p music-engine --features firewheel --bin music-render
+      - run: cargo build --release -p walzer --features firewheel --bin music-render
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run verify:audio
+      # The Node scripts decode MP3 and Ogg Vorbis with the checked-in scripts/decode.wasm: this
+      # rebuilds it from native/decode and runs the loader tests with that build.
+      - run: bash scripts/build-decode.sh
+      - run: node --import tsx --import ./tests/packs.ts --test tests/asset-loader.test.ts
 
   browser:
     name: Browser tests

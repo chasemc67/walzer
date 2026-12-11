@@ -17,6 +17,8 @@ export interface TailRequest {
   lookback: number;
   /** Seconds of tail to render. */
   length: number;
+  /** Indices of tracks silenced by mute/solo. */
+  muted?: number[];
 }
 export type TailReply =
   | { type: "tail"; id: number; offset: number; data: Float32Array }
@@ -62,6 +64,9 @@ self.onmessage = async ({ data }: MessageEvent<TailRequest>) => {
       target = Math.round(data.position * rate),
       start = Math.max(0, target - Math.round(data.lookback * rate));
     e.music_intensity(handle, data.intensity);
+    if (data.muted && e.music_track_trim) {
+      for (const index of data.muted) e.music_track_trim(handle, index, 0);
+    }
     e.music_jump(handle, start);
     for (let at = start, blocks = 0; at < target; blocks++) {
       const frames = Math.min(BLOCK, target - at);

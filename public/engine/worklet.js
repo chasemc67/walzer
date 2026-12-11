@@ -47,6 +47,8 @@ class MusicProcessor extends AudioWorkletProcessor {
     this.epoch = 0;
     this.tick = 0;
     this.disposed = false;
+    /** Track names silenced by the editor's mute/solo controls; persists across live swaps and seeks. */
+    this.muted = new Set();
     this.port.onmessage = async ({ data }) => {
       try {
         if (data.type === "load") {
@@ -89,6 +91,19 @@ class MusicProcessor extends AudioWorkletProcessor {
           // A fader move: heard at once in every engine, each relative to its written level.
           for (const record of this.records())
             this.trim(record, data.track, data.level);
+        } else if (data.type === "muted" && this.engine) {
+          // Mute / solo: heard at once in every engine and kept across live swaps and seeks.
+          // A seek tail is one mix of every track, so a changed mix fades it out.
+          const muted = new Set(data.tracks ?? []);
+          if (
+            muted.size === this.muted.size &&
+            [...muted].every((name) => this.muted.has(name))
+          )
+            return;
+          this.muted = muted;
+          for (const record of this.records()) this.applyTrims(record);
+          for (const tail of this.tails)
+            tail.fade ||= 1 / (FORCED_FADE * sampleRate);
         } else if (data.type === "dispose") {
           this.disposed = true;
           this.running = false;
@@ -109,17 +124,35 @@ class MusicProcessor extends AudioWorkletProcessor {
       }
     };
   }
+  // Effective trim for track `index` of `record`: 0 while muted/silenced by solo,
+  // otherwise its live fader preview (or 1 to play as written).
+  applyTrackTrim(record, index) {
+    if (!this.engine?.music_track_trim) return;
+    const lane = record.data.lanes?.[index];
+    if (!lane) return;
+    let trim = 1;
+    if (this.muted.has(lane.name)) trim = 0;
+    else {
+      const level = record.trims[lane.name];
+      if (level !== undefined && lane.level > 0)
+        trim = Math.min(4, level / lane.level);
+    }
+    this.engine.music_track_trim(record.handle, index, trim);
+  }
+  applyTrims(record) {
+    const lanes = record.data.lanes;
+    if (!lanes) return;
+    for (let i = 0; i < lanes.length; i++) this.applyTrackTrim(record, i);
+  }
   // Play track `name` of `record` at `level` (its lane level), or as written when undefined.
   trim(record, name, level) {
     const index = record.data.lanes?.findIndex((lane) => lane.name === name);
     if (index === undefined || index < 0 || !this.engine.music_track_trim)
       return;
     const written = record.data.lanes[index].level;
-    const trim =
-      level === undefined || !(written > 0) ? 1 : Math.min(4, level / written);
-    if (trim === 1) delete record.trims[name];
+    if (level === undefined || !(written > 0)) delete record.trims[name];
     else record.trims[name] = level;
-    this.engine.music_track_trim(record.handle, index, trim);
+    this.applyTrackTrim(record, index);
   }
   records() {
     return [this.active, this.pending?.record, ...this.retiring].filter(
@@ -181,6 +214,10 @@ class MusicProcessor extends AudioWorkletProcessor {
       throw new Error(message);
     }
     if (this.intensity !== undefined) e.music_intensity(handle, this.intensity);
+    if (this.muted.size && data.lanes && e.music_track_trim)
+      data.lanes.forEach((lane, i) => {
+        if (this.muted.has(lane.name)) e.music_track_trim(handle, i, 0);
+      });
     const looping = !!e.music_looping?.(handle);
     const loopSeconds = e.music_loop_seconds?.(handle) ?? data.seconds;
     return {

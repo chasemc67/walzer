@@ -1,0 +1,14 @@
+[package]
+name = "walzer-decode"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "MP3 and Ogg Vorbis decoding for Walzer's Node scripts (npm run render --fetch-samples); not part of the engine"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nanomp3 = { version = "=0.2.0", default-features = false, features = ["alloc"] }
+lewton = "=0.10.2"

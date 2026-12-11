@@ -71,6 +71,7 @@ export class WasmPlayer {
   private pass = 0;
   private finished = false;
   private intensity = 0.7;
+  private muted = new Set<string>();
   private cancelLoad: (() => void) | undefined;
   private active = 0;
   private versions = 0;
@@ -201,6 +202,7 @@ export class WasmPlayer {
       this.sent.set(id, pcm);
     this.cancelLoad = undefined;
     this.setControl("intensity", this.intensity);
+    if (this.muted.size) this.setMutedTracks(this.muted);
   }
   /** Start the loaded score at `from` seconds within its loop. */
   async play(from = 0) {
@@ -258,6 +260,9 @@ export class WasmPlayer {
       for (const [id, pcm] of Object.entries(playable.samples))
         if (this.tailSent.get(id) !== pcm) samples[id] = pcm;
       const bytes = new TextEncoder().encode(JSON.stringify(playable.score));
+      const muted = playable.score.tracks.flatMap((t, i) =>
+        this.muted.has(t.name) ? [i] : [],
+      );
       const request: TailRequest = {
         id: epoch,
         module,
@@ -268,6 +273,7 @@ export class WasmPlayer {
         position: timeline,
         lookback,
         length: Math.min(TAIL_SECONDS, lookback + 1),
+        ...(muted.length ? { muted } : {}),
       };
       this.tails.postMessage(request, [bytes.buffer]);
       for (const [id, pcm] of Object.entries(samples))
@@ -346,6 +352,14 @@ export class WasmPlayer {
    */
   setTrackLevel(name: string, level: number | undefined) {
     this.node?.port.postMessage({ type: "level", track: name, level });
+  }
+  /**
+   * Silence every track in `names` right away (and across live swaps and seeks), leaving
+   * all other tracks at their normal level. Used for per-track mute and solo.
+   */
+  setMutedTracks(names: Iterable<string>) {
+    this.muted = new Set(names);
+    this.node?.port.postMessage({ type: "muted", tracks: [...this.muted] });
   }
   setControl(_name: "intensity", value: number) {
     this.intensity = Math.max(0, Math.min(1, value));

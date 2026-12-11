@@ -1,5 +1,5 @@
 [workspace]
-members = ["native"]
+members = ["native", "native/decode"]
 resolver = "2"
 
 [profile.release]

@@ -1,5 +1,8 @@
 * text=auto eol=lf
 *.wav binary
+*.mp3 binary
+*.ogg binary
+*.aiff binary
 *.wasm binary
 *.ico binary
 THIRD_PARTY_NOTICES.txt linguist-generated

@@ -18,6 +18,7 @@ Each track gets one hue shared across its lane header, waveform clips and code (
 
 - **Fast visual preview:** The timeline renders isolated stems through the Rust/WASM engine at 2 kHz (drawing loops from their second pass so wrap-around tails appear at bar 0) in up to four background workers. Unchanged lanes stay cached across edits, so valid keystrokes refresh the timeline in roughly 40–60 ms while audio waits for the next bar.
 - **Clips and tails:** Clip regions mark occupied bars; sample releases, echoes and reverb tails stay faintly visible outside the clips.
+- **Mute and solo:** Each lane header has **M** (mute) and **S** (solo) buttons. Like the intensity slider, they act live in the mixer without rewriting the song code: muting stops that track at once, soloing silences every other track (Shift-click **S** to solo multiple tracks), and clicking **S** again restores the previous mix including any muted tracks. As on a mixing desk, echoes and reverb the track already sent to its bus ring out.
 
 ## Editing from the timeline
 

@@ -1,14 +1,13 @@
 [package]
-name = "music-engine"
+name = "walzer"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "Sample-accurate renderer for Walzer scores, with a C ABI and an optional Firewheel node"
 repository = "https://github.com/DominikScholz/walzer"
-readme = "../README.md"
+readme = "README.md"
 keywords = ["audio", "music", "synthesis", "game-audio", "wasm"]
 categories = ["multimedia::audio"]
-publish = false
 
 [lib]
 crate-type = ["rlib", "cdylib"]

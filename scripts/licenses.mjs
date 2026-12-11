@@ -42,14 +42,23 @@ function packages(args, edges = "normal,build") {
     }),
   );
 }
-const native = packages([]),
-  wasm = packages(["--target", "wasm32-unknown-unknown"]),
-  firewheel = packages(["--features", "firewheel"]),
+const engine = ["-p", "walzer"];
+const native = packages(engine),
+  wasm = packages([...engine, "--target", "wasm32-unknown-unknown"]),
+  firewheel = packages([...engine, "--features", "firewheel"]),
   // What the browser's engine is compiled from: no build scripts, no proc macros.
   shipped = packages(
-    ["--target", "wasm32-unknown-unknown"],
+    [...engine, "--target", "wasm32-unknown-unknown"],
     "normal,no-proc-macro",
-  );
+  ),
+  // The audio decoder of the Node scripts (native/decode); neither the engine nor the page
+  // has it.
+  decoder = packages([
+    "-p",
+    "walzer-decode",
+    "--target",
+    "wasm32-unknown-unknown",
+  ]);
 const defaultPackages = new Set([...native, ...wasm]);
 // Source code adapted from projects that are not packages. Each keeps its copyright line
 // and licence; `file` holds the full licence text, printed in both notice files.
@@ -73,8 +82,9 @@ const deps = [...adapted];
 for (const pkg of metadata.packages) {
   const id = `${pkg.name}@${pkg.version}`;
   if (
-    pkg.name === "music-engine" ||
-    (!defaultPackages.has(id) && !firewheel.has(id))
+    pkg.name === "walzer" ||
+    pkg.name === "walzer-decode" ||
+    (!defaultPackages.has(id) && !firewheel.has(id) && !decoder.has(id))
   )
     continue;
   deps.push({
@@ -85,7 +95,9 @@ for (const pkg of metadata.packages) {
     source: `https://crates.io/crates/${pkg.name}/${pkg.version}`,
     scope: defaultPackages.has(id)
       ? "Rust/WASM (includes build dependencies)"
-      : "Optional Firewheel",
+      : firewheel.has(id)
+        ? "Optional Firewheel"
+        : "Node scripts (audio decoder of npm run render, not in the engine)",
     web: shipped.has(id),
   });
 }
@@ -143,6 +155,7 @@ const allowed = new Set([
   "0BSD",
   "Zlib",
   "BSD-2-Clause",
+  "BSD-3-Clause",
   "Unlicense",
   "Unicode-3.0",
 ]);
